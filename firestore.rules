@@ -1,0 +1,344 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared hardened primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    // Admin verified either by bootstrapped verified email or trusted /admins/{uid} document
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'nandalaswaibu5@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidMemberCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 8 && code.matches('^SS[0-9]{4,5}$');
+    }
+
+    // ---- Validation Blueprints (called on both create and update) ----
+    function isValidGroupMeta(data) {
+      return data.keys().hasAll(['memberCount', 'maxMembers', 'totalPool', 'updatedAt']) &&
+        data.keys().hasOnly(['memberCount', 'maxMembers', 'totalPool', 'updatedAt']) &&
+        data.memberCount is number && data.memberCount >= 0 && data.memberCount <= 500 &&
+        data.maxMembers is number && data.maxMembers == 500 &&
+        data.totalPool is number && data.totalPool >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'addedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'addedAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.addedAt is timestamp;
+    }
+
+    function isValidMemberProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'memberCode', 'fullName', 'age',
+          'balance', 'totalDeposited', 'totalWithdrawn',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'memberCode', 'fullName', 'age',
+          'balance', 'totalDeposited', 'totalWithdrawn',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        isValidMemberCode(data.memberCode) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        data.age is number && data.age >= 13 && data.age <= 120 &&
+        data.balance is number && data.balance >= 0 &&
+        data.totalDeposited is number && data.totalDeposited >= 0 &&
+        data.totalWithdrawn is number && data.totalWithdrawn >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateSecurity(data, userId) {
+      return data.keys().hasAll(['uid', 'phone', 'pinHash', 'pinSalt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'phone', 'pinHash', 'pinSalt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.phone is string && data.phone.size() <= 20 &&
+        data.pinHash is string && data.pinHash.size() == 64 && data.pinHash.matches('^[a-f0-9]{64}$') &&
+        data.pinSalt is string && data.pinSalt.size() >= 16 && data.pinSalt.size() <= 64 && data.pinSalt.matches('^[a-f0-9]+$') &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'userId', 'memberCode', 'memberName', 'type',
+          'amount', 'charge', 'netAmount', 'reference',
+          'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'memberCode', 'memberName', 'type',
+          'amount', 'charge', 'netAmount', 'reference',
+          'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && isValidId(data.userId) &&
+        isValidMemberCode(data.memberCode) &&
+        data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 80 &&
+        data.type in ['deposit', 'withdrawal'] &&
+        data.amount is number && data.amount >= 200 && data.amount <= 100000000 &&
+        data.charge is number && data.charge >= 0 && data.charge <= data.amount &&
+        data.netAmount is number && data.netAmount >= 0 &&
+        data.netAmount == data.amount - data.charge &&
+        (
+          (data.type == 'deposit' && (
+            (data.amount >= 15001 && data.charge == 500) ||
+            (data.amount < 15001 && data.charge == 100)
+          )) ||
+          (data.type == 'withdrawal' && data.charge >= 0 && data.charge <= data.amount)
+        ) &&
+        data.reference is string && data.reference.size() <= 100 &&
+        data.status in ['pending', 'completed', 'rejected'] &&
+        data.adminNote is string && data.adminNote.size() <= 240 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLoanRequest(data) {
+      return data.keys().hasAll([
+          'userId', 'memberCode', 'memberName',
+          'requestedAmount', 'repayTerm', 'message',
+          'status', 'adminReply', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'memberCode', 'memberName',
+          'requestedAmount', 'repayTerm', 'message',
+          'status', 'adminReply', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && isValidId(data.userId) &&
+        isValidMemberCode(data.memberCode) &&
+        data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 80 &&
+        data.requestedAmount is number && data.requestedAmount >= 1000 && data.requestedAmount <= 50000000 &&
+        data.repayTerm is string && data.repayTerm.size() >= 2 && data.repayTerm.size() <= 60 &&
+        data.message is string && data.message.size() >= 5 && data.message.size() <= 500 &&
+        data.status in ['pending', 'approved', 'declined', 'repaid'] &&
+        data.adminReply is string && data.adminReply.size() <= 300 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- /meta/group (singleton group capacity & pool stats) ----
+    match /meta/{metaId} {
+      allow get: if isValidId(metaId) && metaId == 'group' && isSignedIn();
+      allow list: if false;
+
+      allow create: if isValidId(metaId) && metaId == 'group' &&
+        isVerified() &&
+        isValidGroupMeta(incoming()) &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().memberCount == 1 &&
+            incoming().totalPool == 0 &&
+            !exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+          )
+        );
+
+      allow update: if isValidId(metaId) && metaId == 'group' &&
+        isVerified() &&
+        isValidGroupMeta(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().maxMembers == existing().maxMembers &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'totalPool', 'updatedAt'])
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']) &&
+            existing().memberCount < 500 &&
+            incoming().memberCount == existing().memberCount + 1 &&
+            !exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // ---- /admins/{userId} (read-only registry for RBAC) ----
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isAdmin() && isValidAdminRecord(incoming(), userId) && incoming().addedAt == request.time;
+      allow update: if isValidId(userId) && isAdmin() && isValidAdminRecord(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().addedAt == existing().addedAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email']);
+      allow delete: if false;
+    }
+
+    // ---- /users/{userId} (member core profile & confirmed balances) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidMemberProfile(incoming(), userId) &&
+        incoming().balance == 0 &&
+        incoming().totalDeposited == 0 &&
+        incoming().totalWithdrawn == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/meta/group) &&
+        existsAfter(/databases/$(database)/documents/users/$(userId)/private/security);
+
+      allow update: if isValidId(userId) &&
+        isVerified() &&
+        isValidMemberProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().memberCode == existing().memberCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'age', 'balance', 'totalDeposited', 'totalWithdrawn', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'age', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      // ---- /users/{userId}/private/security (strict owner-only PII & PIN hash) ----
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'security' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId) && isValidId(docId) && docId == 'security' &&
+          isOwner(userId) &&
+          isValidPrivateSecurity(incoming(), userId) &&
+          incoming().updatedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId) && isValidId(docId) && docId == 'security' &&
+          isOwner(userId) &&
+          isValidPrivateSecurity(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'pinHash', 'pinSalt', 'updatedAt']);
+
+        allow delete: if false;
+      }
+    }
+
+    // ---- /transactions/{txId} (deposit claims & withdrawal requests) ----
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && (isAdmin() || (isVerified() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isVerified() && existing().userId == request.auth.uid);
+
+      allow create: if isValidId(txId) &&
+        isVerified() &&
+        isValidTransaction(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(incoming().userId)) &&
+        (
+          (
+            isAdmin() &&
+            incoming().status in ['pending', 'completed']
+          ) ||
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().status == 'pending' &&
+            incoming().adminNote == '' &&
+            incoming().memberCode == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.memberCode &&
+            incoming().memberName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.fullName
+          )
+        );
+
+      allow update: if isValidId(txId) &&
+        isAdmin() &&
+        isValidTransaction(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().memberCode == existing().memberCode &&
+        incoming().memberName == existing().memberName &&
+        incoming().type == existing().type &&
+        incoming().amount == existing().amount &&
+        incoming().charge == existing().charge &&
+        incoming().netAmount == existing().netAmount &&
+        incoming().reference == existing().reference &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status == 'pending' &&
+        incoming().status in ['completed', 'rejected'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ---- /loans/{loanId} (private admin-only loan requests) ----
+    match /loans/{loanId} {
+      allow get: if isValidId(loanId) && (isAdmin() || (isVerified() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isVerified() && existing().userId == request.auth.uid);
+
+      allow create: if isValidId(loanId) &&
+        isVerified() &&
+        isValidLoanRequest(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().adminReply == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        incoming().memberCode == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.memberCode &&
+        incoming().memberName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.fullName;
+
+      allow update: if isValidId(loanId) &&
+        isAdmin() &&
+        isValidLoanRequest(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().memberCode == existing().memberCode &&
+        incoming().memberName == existing().memberName &&
+        incoming().requestedAmount == existing().requestedAmount &&
+        incoming().repayTerm == existing().repayTerm &&
+        incoming().message == existing().message &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']);
+
+      allow delete: if false;
+    }
+  }
+}

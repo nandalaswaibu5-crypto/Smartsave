@@ -1,0 +1,336 @@
+{
+  "entities": {
+    "GroupMeta": {
+      "title": "GroupMeta",
+      "description": "Aggregate SmartSave GR UG group summary statistics and member capacity.",
+      "type": "object",
+      "properties": {
+        "memberCount": {
+          "type": "number",
+          "description": "Current number of registered members (max 500)."
+        },
+        "maxMembers": {
+          "type": "number",
+          "description": "Maximum allowed members in the savings group (500)."
+        },
+        "totalPool": {
+          "type": "number",
+          "description": "Total confirmed UGX savings balance across all members."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last group meta update."
+        }
+      },
+      "required": ["memberCount", "maxMembers", "totalPool", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Explicit database-backed admin role registry entry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the administrator."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Verified administrator email address."
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "email", "addedAt"]
+    },
+    "MemberProfile": {
+      "title": "MemberProfile",
+      "description": "SmartSave GR UG member account profile and confirmed UGX ledger totals.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching document ID."
+        },
+        "memberCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 8,
+          "pattern": "^SS[0-9]{4,5}$",
+          "description": "Assigned SmartSave member identifier (e.g., SS1000)."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Member full legal name used for Airtel Money reference matching."
+        },
+        "age": {
+          "type": "number",
+          "description": "Member age in years (must be 13 or older)."
+        },
+        "balance": {
+          "type": "number",
+          "description": "Confirmed available UGX savings balance (admin-managed)."
+        },
+        "totalDeposited": {
+          "type": "number",
+          "description": "Cumulative confirmed UGX net deposits."
+        },
+        "totalWithdrawn": {
+          "type": "number",
+          "description": "Cumulative confirmed UGX withdrawals."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of member registration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "memberCode",
+        "fullName",
+        "age",
+        "balance",
+        "totalDeposited",
+        "totalWithdrawn",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MemberPrivateSecurity": {
+      "title": "MemberPrivateSecurity",
+      "description": "Private PII and salted SHA-256 PIN hash isolated strictly to the owning member.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owning member."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Optional Airtel or MTN phone number for payouts."
+        },
+        "pinHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "Salted SHA-256 hash of the member's 6-digit savings PIN."
+        },
+        "pinSalt": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$",
+          "description": "Random hex salt used to hash the 6-digit PIN."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last security update."
+        }
+      },
+      "required": ["uid", "phone", "pinHash", "pinSalt", "updatedAt"]
+    },
+    "TransactionRecord": {
+      "title": "TransactionRecord",
+      "description": "Member deposit claim or withdrawal request with fee breakdown and admin review status.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the member who owns this transaction."
+        },
+        "memberCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 8,
+          "pattern": "^SS[0-9]{4,5}$",
+          "description": "Member code snapshot at transaction time."
+        },
+        "memberName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Member name snapshot at transaction time."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["deposit", "withdrawal"],
+          "description": "Transaction direction."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Gross transaction amount in UGX."
+        },
+        "charge": {
+          "type": "number",
+          "description": "Deposit fee (100 or 500 UGX) or withdrawal MoMo tax (0.5%)."
+        },
+        "netAmount": {
+          "type": "number",
+          "description": "Net UGX amount after deducting applicable charge."
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Airtel Money sender name or transaction reference ID."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "completed", "rejected"],
+          "description": "Verification workflow state."
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional verification note written by admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when transaction was submitted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when transaction was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "memberCode",
+        "memberName",
+        "type",
+        "amount",
+        "charge",
+        "netAmount",
+        "reference",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LoanRequest": {
+      "title": "LoanRequest",
+      "description": "Private member loan request visible only to the requesting member and group administrators.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the requesting member."
+        },
+        "memberCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 8,
+          "pattern": "^SS[0-9]{4,5}$",
+          "description": "Member code snapshot."
+        },
+        "memberName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Member name snapshot."
+        },
+        "requestedAmount": {
+          "type": "number",
+          "description": "Requested loan amount in UGX (1,000 to 50,000,000)."
+        },
+        "repayTerm": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Proposed repayment period (e.g., 2 weeks, 1 month)."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 500,
+          "description": "Loan purpose and repayment plan."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "declined", "repaid"],
+          "description": "Loan review status."
+        },
+        "adminReply": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Private response note from admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when loan was requested."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when loan was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "memberCode",
+        "memberName",
+        "requestedAmount",
+        "repayTerm",
+        "message",
+        "status",
+        "adminReply",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/GroupMeta" },
+      "description": "Singleton group stats doc (/meta/group) storing member count (max 500) and total savings pool."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Database-backed admin registry; clients cannot write here."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/MemberProfile" },
+      "description": "Registered SmartSave member profiles and confirmed UGX ledger totals."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/MemberPrivateSecurity" },
+      "description": "Isolated member PII (phone number) and salted SHA-256 PIN hash (/users/{userId}/private/security)."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/TransactionRecord" },
+      "description": "Deposit claims and withdrawal requests with Airtel Money reference and fee breakdown."
+    },
+    "/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/LoanRequest" },
+      "description": "Private member loan requests accessible only by the requester and admins."
+    }
+  }
+}

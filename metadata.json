@@ -1,0 +1,6 @@
+{
+  "name": "SmartSave GR UG",
+  "description": "Community group savings and loan platform for SmartSave GR UG members with Airtel Money deposits, withdrawal requests, transaction history, and private admin-reviewed loans.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
